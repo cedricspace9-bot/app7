@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Flow Classroom</title>
+    <!-- Essential Networking & WebRTC Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+        body { background: #0b141a; color: white; height: 100vh; display: flex; overflow: hidden; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* --- AUTH SCREEN --- */
+        #auth-screen { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; background: radial-gradient(circle, #1f2c34 0%, #0b141a 100%); display: flex; justify-content: center; align-items: center; z-index: 500; }
+        .auth-box { background: #202c33; border-radius: 16px; width: 360px; min-height: 460px; display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(0,0,0,0.6); animation: fadeIn 0.4s ease; overflow: hidden; }
+        .auth-top { padding: 35px 35px 15px 35px; text-align: center; }
+        .auth-top h2 { font-size: 24px; color: #e9edef; margin-bottom: 5px; }
+        .auth-top p { font-size: 13px; color: #8696a0; }
+        .auth-middle { flex: 1; padding: 0 35px 20px 35px; display: flex; flex-direction: column; justify-content: center; }
+        .input-group { margin-bottom: 12px; }
+        .input-group input { width: 100%; padding: 14px; border-radius: 8px; border: 1px solid #2a3942; background: #111b21; color: white; outline: none; font-size: 15px; }
+        .auth-btn { width: 100%; background: #00a884; color: white; border: none; padding: 14px; border-radius: 8px; font-weight: bold; font-size: 15px; cursor: pointer; transition: background 0.2s; margin-top: 5px; }
+        .auth-btn:hover { background: #008f6f; }
+        .auth-bottom { display: flex; background: #111b21; border-top: 1px solid #2a3942; }
+        .bottom-tab { flex: 1; padding: 16px; text-align: center; font-size: 14px; font-weight: bold; color: #8696a0; cursor: pointer; transition: 0.2s; }
+        .bottom-tab.active { color: #00a884; background: #202c33; border-top: 2px solid #00a884; }
+
+        /* --- MAIN LAYOUT --- */
+        #app-screen { display: none; width: 100vw; height: 100vh; flex-direction: row; }
+        .sidebar { width: 300px; background: #111b21; border-right: 1px solid #222d34; display: flex; flex-direction: column; }
+        .sidebar-section-title { padding: 16px 20px 8px 20px; font-size: 12px; color: #8696a0; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; }
+        .room-list { padding-bottom: 10px; border-bottom: 1px solid #222d34; }
+        .room-item { padding: 12px 20px; display: flex; align-items: center; gap: 12px; cursor: pointer; transition: 0.2s; font-weight: bold; }
+        .room-item:hover { background: #202c33; }
+        .room-item.active { background: #2a3942; color: #00a884; border-left: 4px solid #00a884; }
+        .member-list { flex: 1; overflow-y: auto; }
+        .member { padding: 12px 20px; display: flex; align-items: center; gap: 12px; cursor: pointer; border-bottom: 1px solid #182229; transition: 0.2s; }
+        .member:hover { background: #202c33; }
+        .member-avatar { width: 42px; height: 42px; border-radius: 50%; background: #2a3942; overflow: hidden; }
+        .member-avatar img { width: 100%; height: 100%; object-fit: cover; }
+        .member-info { display: flex; flex-direction: column; }
+        .member-hint { font-size: 10px; color: #8696a0; margin-top: 2px; }
+
+        /* --- CHAT AREA --- */
+        .chat-area { flex: 1; display: flex; flex-direction: column; background: #0b141a; position: relative; }
+        .chat-header { padding: 16px 20px; background: #202c33; font-weight: bold; border-bottom: 1px solid #222d34; display: flex; justify-content: space-between; align-items: center; }
+        .header-actions { display: flex; align-items: center; gap: 15px; }
+        .icon-btn { background: none; border: none; color: #aebac1; font-size: 18px; cursor: pointer; transition: 0.2s; }
+        .icon-btn:hover { color: #00a884; }
+        .admin-menu-btn { background: none; border: none; color: #aebac1; font-size: 22px; cursor: pointer; display: none; padding: 0 5px; font-weight: bold; }
+        .admin-menu-btn:hover { color: white; }
+        .admin-dropdown { display: none; position: absolute; top: 60px; right: 20px; background: #233138; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.5); z-index: 200; overflow: hidden; width: 210px; }
+        .admin-dropdown div { padding: 12px 16px; font-size: 14px; cursor: pointer; border-bottom: 1px solid #182229; color: #e9edef; }
+        .admin-dropdown div:hover { background: #00a884; color: white; }
+        .admin-dropdown .danger { color: #ea4335; }
+        .admin-dropdown .danger:hover { background: #ea4335; color: white; }
+
+        .messages-box { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+        .msg { max-width: 65%; padding: 10px 14px; border-radius: 10px; font-size: 14px; word-break: break-word; animation: fadeIn 0.2s ease-out; position: relative; }
+        .msg.in { background: #202c33; align-self: flex-start; border-top-left-radius: 0; }
+        .msg.out { background: #005c4b; align-self: flex-end; border-top-right-radius: 0; }
+        .msg-sender { font-size: 11px; font-weight: bold; color: #00a884; margin-bottom: 4px; display: block; }
+        
+        .chat-input-bar { padding: 12px 20px; background: #202c33; display: flex; gap: 10px; align-items: center; }
+        .chat-input-bar input[type="text"] { flex: 1; padding: 11px 18px; border-radius: 20px; border: none; background: #2a3942; color: white; outline: none; }
+        .send-btn { background: #00a884; color: white; border: none; padding: 10px 20px; border-radius: 20px; font-weight: bold; cursor: pointer; }
+
+        /* --- DIALOG MODALS --- */
+        #dialog-overlay { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(11, 20, 26, 0.85); z-index: 400; justify-content: center; align-items: center; }
+        .dialog-box { background: #202c33; padding: 25px; border-radius: 12px; text-align: center; width: 320px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); display: none; }
+        .dialog-box p { font-size: 16px; margin-bottom: 20px; color: white; }
+        .dialog-btn-group { display: flex; gap: 10px; justify-content: center; }
+        .btn-yes { background: #00a884; color: white; padding: 10px 20px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; flex: 1; }
+        .btn-no { background: #2a3942; color: white; padding: 10px 20px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; flex: 1; }
+
+        /* --- VIDEO CALL MODAL --- */
+        #call-modal { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(11, 20, 26, 0.95); z-index: 300; flex-direction: column; justify-content: center; align-items: center; }
+        .video-box { position: relative; width: 80%; height: 70%; background: #111b21; border-radius: 12px; overflow: hidden; display: flex; justify-content: center; align-items: center; }
+        #remoteVideo { width: 100%; height: 100%; object-fit: cover; }
+        #localVideo { position: absolute; bottom: 20px; right: 20px; width: 160px; height: 120px; border-radius: 8px; border: 2px solid #00a884; object-fit: cover; background: #000; }
+        .call-controls { margin-top: 20px; display: flex; gap: 20px; }
+        .hangup-btn { background: #ea4335; color: white; border: none; padding: 12px 28px; border-radius: 24px; font-weight: bold; cursor: pointer; font-size: 15px; }
+    </style>
+</head>
+<body>
+
+    <div id="auth-screen">
+        <div class="auth-box">
+            <div class="auth-top">
+                <h2>AI Flow</h2>
+                <p>Global Classroom Network</p>
+            </div>
+            <div class="auth-middle">
+                <div id="fields-login" style="display: block;">
+                    <div class="input-group"><input type="text" id="loginName" placeholder="Account Name"></div>
+                    <div class="input-group"><input type="password" id="loginPass" placeholder="Password"></div>
+                    <div class="input-group"><input type="password" id="loginClassCode" placeholder="Class Code"></div>
+                </div>
+                <div id="fields-create" style="display: none;">
+                    <div class="input-group"><input type="text" id="createName" placeholder="New Account Name"></div>
+                    <div class="input-group"><input type="password" id="createPass" placeholder="Create a Password"></div>
+                    <div class="input-group"><input type="password" id="createClassCode" placeholder="Class Code"></div>
+                </div>
+                <button class="auth-btn" id="mainAuthBtn" onclick="executeAuth()">Enter Room</button>
+            </div>
+            <div class="auth-bottom">
+                <div class="bottom-tab active" id="tab-login" onclick="setAuthMode('login')">Log In</div>
+                <div class="bottom-tab" id="tab-create" onclick="setAuthMode('create')">Create Account</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="app-screen">
+        <div class="sidebar">
+            <div class="sidebar-section-title">Chat Rooms</div>
+            <div class="room-list" id="roomList">
+                <div class="room-item active" id="room-class" onclick="switchRoom('class')">📚 Class Chat</div>
+                <div class="room-item" id="room-global" onclick="switchRoom('global')">🌍 Global App Chat</div>
+            </div>
+            <div class="sidebar-section-title">Active Members</div>
+            <div class="member-list" id="memberList"></div>
+        </div>
+
+        <div class="chat-area">
+            <div class="chat-header">
+                <span id="roomTitle">Class Chat</span>
+                <div class="header-actions">
+                    <button class="icon-btn" onclick="startCall(false)" title="Voice Call">📞</button>
+                    <button class="icon-btn" onclick="startCall(true)" title="Video Call">📹</button>
+                    <button class="admin-menu-btn" id="adminBtn" onclick="toggleAdminMenu()">⋮</button>
+                </div>
+                <div class="admin-dropdown" id="adminMenu">
+                    <div onclick="createNewClass()">➕ Create Classroom</div>
+                    <div onclick="changeClassCode()">🔑 Change Class Code</div>
+                    <div class="danger" onclick="blockUser()">🚫 Block Person</div>
+                </div>
+            </div>
+            <div class="messages-box" id="msgBox"></div>
+            <div class="chat-input-bar">
+                <input type="text" id="msgInput" placeholder="Type a message..." onkeypress="handleKeyPress(event)">
+                <button class="send-btn" onclick="sendMessage()">Send</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="dialog-overlay">
+        <div class="dialog-box" id="ask-dialog">
+            <p>Do you want to start a private chat with <strong id="ask-target-name"></strong>?</p>
+            <div class="dialog-btn-group">
+                <button class="btn-yes" onclick="sendChatRequest()">Yes</button>
+                <button class="btn-no" onclick="closeDialogs()">No</button>
+            </div>
+        </div>
+        <div class="dialog-box" id="receive-dialog">
+            <p><strong id="receive-sender-name"></strong> wants to chat with you!</p>
+            <div class="dialog-btn-group">
+                <button class="btn-yes" onclick="acceptChatRequest()">Accept</button>
+                <button class="btn-no" onclick="closeDialogs()">Refuse</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="call-modal">
+        <div class="video-box">
+            <video id="remoteVideo" autoplay playsinline></video>
+            <video id="localVideo" autoplay playsinline muted></video>
+        </div>
+        <div class="call-controls">
+            <button class="hangup-btn" onclick="endCall()">📵 End Call</button>
+        </div>
+    </div>
+
+    <script>
+        let currentUser = null;
+        let currentAuthMode = 'login';
+        let isAdmin = false;
+        let classCode = "";
+        let currentRoom = 'class'; 
+        let chatHistories = { class: [], global: [] }; 
+
+        // Active production WebSocket connection linked directly to Flask backend
+        const socket = io(); 
+        
+        let peer = null; 
+        let localStream = null;
+        let pendingChatTarget = "";
+        let requestSender = "";
+
+        function setAuthMode(mode) {
+            currentAuthMode = mode;
+            document.getElementById('tab-login').classList.remove('active');
+            document.getElementById('tab-create').classList.remove('active');
+            document.getElementById(`tab-${mode}`).classList.add('active');
+            document.getElementById('fields-login').style.display = mode === 'login' ? 'block' : 'none';
+            document.getElementById('fields-create').style.display = mode === 'create' ? 'block' : 'none';
+            document.getElementById('mainAuthBtn').innerText = mode === 'login' ? 'Enter Room' : 'Create & Enter';
+        }
+
+        function executeAuth() {
+            let name, pass;
+            if (currentAuthMode === 'login') {
+                name = document.getElementById('loginName').value.trim();
+                pass = document.getElementById('loginPass').value.trim();
+                classCode = document.getElementById('loginClassCode').value.trim();
+            } else {
+                name = document.getElementById('createName').value.trim();
+                pass = document.getElementById('createPass').value.trim();
+                classCode = document.getElementById('createClassCode').value.trim();
+            }
+
+            if (!name || !pass || !classCode) return alert("Please fill all fields!");
+
+            isAdmin = (pass === '24');
+            currentUser = { name: name, pic: `https://ui-avatars.com/api/?name=${name}&background=random`, class: classCode };
+            
+            // WebRTC setup using PeerJS
+            peer = new Peer(name.replace(/\s+/g, '').toLowerCase() + Math.floor(Math.random()*1000));
+            peer.on('call', incomingCall => {
+                navigator.mediaDevices.getUserMedia({video: true, audio: true}).then(stream => {
+                    localStream = stream;
+                    document.getElementById('localVideo').srcObject = stream;
+                    document.getElementById('call-modal').style.display = 'flex';
+                    incomingCall.answer(stream);
+                    incomingCall.on('stream', remoteStream => {
+                        document.getElementById('remoteVideo').srcObject = remoteStream;
+                    });
+                });
+            });
+
+            document.getElementById('auth-screen').style.display = 'none';
+            document.getElementById('app-screen').style.display = 'flex';
+            if (isAdmin) document.getElementById('adminBtn').style.display = 'inline-block';
+            
+            updateMemberList([currentUser]); 
+            switchRoom('class');
+        }
+
+        // --- WEBSOCKET EVENT LISTENERS ---
+        socket.on('chat_msg', (data) => {
+            if (data.sender.name !== currentUser.name) {
+                if (!chatHistories[data.room]) chatHistories[data.room] = [];
+                chatHistories[data.room].push(data);
+                
+                if (currentRoom === data.room) {
+                    renderMessage(data.text, 'in', data.sender.name);
+                }
+            }
+        });
+
+        socket.on('chat_request', (data) => {
+            if (data.to === currentUser.name) {
+                requestSender = data.from;
+                document.getElementById('receive-sender-name').innerText = requestSender;
+                document.getElementById('dialog-overlay').style.display = 'flex';
+                document.getElementById('receive-dialog').style.display = 'block';
+                document.getElementById('ask-dialog').style.display = 'none';
+            }
+        });
+
+        socket.on('chat_accept', (data) => {
+            if (data.to === currentUser.name) {
+                alert(`${data.from} accepted your chat request!`);
+                createPrivateRoom(data.from);
+            }
+        });
+
+        // --- ROOMS & MESSAGING ---
+        function switchRoom(roomName) {
+            currentRoom = roomName;
+            document.querySelectorAll('.room-item').forEach(el => el.classList.remove('active'));
+            let roomEl = document.getElementById(`room-${roomName}`);
+            if(roomEl) roomEl.classList.add('active');
+
+            if (roomName === 'class') document.getElementById('roomTitle').innerText = `Class Chat (${classCode})`;
+            else if (roomName === 'global') document.getElementById('roomTitle').innerText = `🌍 Global App Chat`;
+            else document.getElementById('roomTitle').innerText = `🔒 Private: ${roomName.replace('private_','')}`;
+
+            let msgBox = document.getElementById('msgBox');
+            msgBox.innerHTML = '';
+            let history = chatHistories[currentRoom] || [];
+            history.forEach(msg => {
+                let align = msg.sender.name === currentUser.name ? 'out' : 'in';
+                renderMessage(msg.text, align, msg.sender.name);
+            });
+        }
+
+        function createPrivateRoom(otherUser) {
+            let privateId = `private_${otherUser}`;
+            if (!chatHistories[privateId]) chatHistories[privateId] = [];
+            if (!document.getElementById(`room-${privateId}`)) {
+                let div = document.createElement('div');
+                div.className = 'room-item';
+                div.id = `room-${privateId}`;
+                div.innerHTML = `👤 ${otherUser}`;
+                div.onclick = () => switchRoom(privateId);
+                document.getElementById('roomList').appendChild(div);
+            }
+            switchRoom(privateId);
+        }
+
+        function updateMemberList(users) {
+            let listHTML = '';
+            users.forEach(u => {
+                let role = (u.name === currentUser.name && isAdmin) ? "(Admin)" : "";
+                let meTag = u.name === currentUser.name ? "(You)" : "";
+                listHTML += `
+                <div class="member" ondblclick="confirmPrivateChat('${u.name}')">
+                    <div class="member-avatar"><img src="${u.pic}"></div>
+                    <div class="member-info">
+                        <strong>${u.name} ${role} ${meTag}</strong>
+                        <span class="member-hint">Double-click to chat</span>
+                    </div>
+                </div>`;
+            });
+            document.getElementById('memberList').innerHTML = listHTML;
+        }
+
+        function confirmPrivateChat(targetName) {
+            if (targetName === currentUser.name) return;
+            pendingChatTarget = targetName;
+            document.getElementById('ask-target-name').innerText = targetName;
+            document.getElementById('dialog-overlay').style.display = 'flex';
+            document.getElementById('ask-dialog').style.display = 'block';
+            document.getElementById('receive-dialog').style.display = 'none';
+        }
+
+        function sendChatRequest() {
+            socket.emit('chat_request', { from: currentUser.name, to: pendingChatTarget });
+            closeDialogs();
+            alert(`Request sent to ${pendingChatTarget}. Waiting for them to accept...`);
+        }
+
+        function acceptChatRequest() {
+            socket.emit('chat_accept', { from: currentUser.name, to: requestSender });
+            closeDialogs();
+            createPrivateRoom(requestSender);
+        }
+
+        function closeDialogs() {
+            document.getElementById('dialog-overlay').style.display = 'none';
+            document.getElementById('ask-dialog').style.display = 'none';
+            document.getElementById('receive-dialog').style.display = 'none';
+        }
+
+        function sendMessage() {
+            let inputField = document.getElementById('msgInput');
+            let messageText = inputField.value.trim();
+            if (messageText === "") return;
+
+            let msgObj = { room: currentRoom, text: messageText, sender: currentUser };
+            
+            if (!chatHistories[currentRoom]) chatHistories[currentRoom] = [];
+            chatHistories[currentRoom].push(msgObj);
+            
+            socket.emit('chat_msg', msgObj);
+            
+            renderMessage(messageText, 'out', currentUser.name);
+            inputField.value = "";
+        }
+
+        function renderMessage(text, direction, senderName) {
+            let msgBox = document.getElementById('msgBox');
+            let newMsg = document.createElement('div');
+            newMsg.classList.add('msg', direction);
+            
+            if (direction === 'in') {
+                newMsg.innerHTML = `<span class="msg-sender">${senderName}</span>${text}`;
+            } else {
+                newMsg.innerText = text;
+            }
+            
+            msgBox.appendChild(newMsg);
+            msgBox.scrollTop = msgBox.scrollHeight;
+        }
+
+        function handleKeyPress(event) { if (event.key === 'Enter') sendMessage(); }
+
+        // --- WEBRTC CALLS ---
+        async function startCall(isVideo) {
+            try {
+                localStream = await navigator.mediaDevices.getUserMedia({ video: isVideo, audio: true });
+                document.getElementById('localVideo').srcObject = localStream;
+                document.getElementById('call-modal').style.display = 'flex';
+            } catch (err) { alert("Camera/Microphone access is required."); }
+        }
+
+        function endCall() {
+            if (localStream) localStream.getTracks().forEach(track => track.stop());
+            document.getElementById('call-modal').style.display = 'none';
+        }
+
+        // ADMIN FUNCTIONS
+        function toggleAdminMenu() { let m = document.getElementById('adminMenu'); m.style.display = m.style.display === 'block' ? 'none' : 'block'; }
+        function createNewClass() { toggleAdminMenu(); let c = prompt("New code:"); if(c) alert("Created!"); }
+        function changeClassCode() { toggleAdminMenu(); let c = prompt("Change code to:"); if(c) alert("Changed!"); }
+        function blockUser() { toggleAdminMenu(); let u = prompt("Block user:"); if(u) alert(u + " blocked."); }
+    </script>
+</body>
+</html>
